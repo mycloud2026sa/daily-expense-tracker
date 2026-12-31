@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>দৈনিক খরচ হিসাব | Daily Expense Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --primary: #3b82f6;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Noto Sans Bengali", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      justify-content: space-between; align-items: center;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, select, input {
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 12px; font-size: 0.92rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--primary); border-color: var(--primary); }
+    button.success { background: var(--accent); color: #052e16; border-color: var(--accent); }
+    button.danger { background: var(--danger); border-color: var(--danger); }
+    .grid { display: grid; gap: 12px; margin-bottom: 16px; }
+    .stats { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px;
+    }
+    .label { color: var(--muted); font-size: 0.85rem; }
+    .value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+    .form-grid {
+      display: grid; gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    }
+    .two-col { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+    .income { color: #4ade80; font-weight: 700; }
+    .expense { color: #f87171; font-weight: 700; }
+    .table-wrap { overflow-x: auto; }
+    .small-btn { padding: 5px 9px; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1 id="appTitle">দৈনিক খরচ হিসাব</h1>
+      <div class="controls">
+        <button id="langBtn" onclick="toggleLang()">EN</button>
+        <button onclick="exportCSV()" id="csvBtn">CSV</button>
+        <button onclick="exportJSON()" id="backupBtn">ব্যাকআপ (JSON)</button>
+        <button onclick="document.getElementById('restoreInput').click()" id="restoreBtn">রিস্টোর</button>
+        <input type="file" id="restoreInput" accept=".json" style="display:none" onchange="importJSON(event)" />
+      </div>
+    </header>
+
+    <div class="grid stats">
+      <div class="card"><div class="label" id="lblToday">আজকের খরচ</div><div class="value" id="todayExpense">₹0</div></div>
+      <div class="card"><div class="label" id="lblMonth">এই মাসের খরচ</div><div class="value" id="monthExpense">₹0</div></div>
+      <div class="card"><div class="label" id="lblIncome">মোট আয়</div><div class="value" id="totalIncome">₹0</div></div>
+      <div class="card"><div class="label" id="lblBalance">বর্তমান ব্যালেন্স</div><div class="value" id="balance">₹0</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <form id="txForm" class="form-grid" onsubmit="addTx(event)">
+        <select id="type">
+          <option value="expense" id="optExpense">খরচ</option>
+          <option value="income" id="optIncome">আয়</option>
+        </select>
+        <input type="number" id="amount" step="0.01" min="0.01" required placeholder="টাকার পরিমাণ" />
+        <input type="text" id="category" required placeholder="ক্যাটাগরি (যেমন: খাবার, যাতায়াত)" />
+        <input type="date" id="date" required />
+        <input type="text" id="note" placeholder="নোট (ঐচ্ছিক)" />
+        <button type="submit" class="success" id="addBtn">যোগ করুন</button>
+      </form>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong id="txListTitle">লেনদেনের তালিকা</strong>
+          <input type="month" id="filterMonth" onchange="render()" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="thDate">তারিখ</th>
+                <th id="thCat">খাত</th>
+                <th id="thNote">নোট</th>
+                <th id="thAmt">পরিমাণ</th>
+                <th id="thAct">মুছুন</th>
+              </tr>
+            </thead>
+            <tbody id="txBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong id="chartTitle">খরচের চার্ট</strong>
+        <canvas id="expenseChart" style="margin-top:12px;"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'daily_expense_tracker_v1';
+    const LANG_KEY = 'daily_expense_lang_v1';
+
+    const i18n = {
+      bn: {
+        appTitle: 'দৈনিক খরচ হিসাব',
+        langBtn: 'EN',
+        csvBtn: 'CSV',
+        backupBtn: 'ব্যাকআপ (JSON)',
+        restoreBtn: 'রিস্টোর',
+        lblToday: 'আজকের খরচ',
+        lblMonth: 'এই মাসের খরচ',
+        lblIncome: 'মোট আয়',
+        lblBalance: 'বর্তমান ব্যালেন্স',
+        optExpense: 'খরচ',
+        optIncome: 'আয়',
+        amountPh: 'টাকার পরিমাণ',
+        categoryPh: 'ক্যাটাগরি (যেমন: খাবার, যাতায়াত)',
+        notePh: 'নোট (ঐচ্ছিক)',
+        addBtn: 'যোগ করুন',
+        txListTitle: 'লেনদেনের তালিকা',
+        chartTitle: 'খরচের চার্ট',
+        thDate: 'তারিখ', thCat: 'খাত', thNote: 'নোট', thAmt: 'পরিমাণ', thAct: 'মুছুন',
+        confirmRestore: 'বর্তমান ডেটা বদলে ব্যাকআপ ফাইল রিস্টোর করবেন?',
+        invalidFile: 'সঠিক JSON ব্যাকআপ ফাইল নির্বাচন করুন।',
+        noData: 'কোনো লেনদেন পাওয়া যায়নি।'
+      },
+      en: {
+        appTitle: 'Daily Expense Tracker',
+        langBtn: 'বাংলা',
+        csvBtn: 'CSV',
+        backupBtn: 'Backup (JSON)',
+        restoreBtn: 'Restore',
+        lblToday: "Today's Expense",
+        lblMonth: "This Month's Expense",
+        lblIncome: 'Total Income',
+        lblBalance: 'Current Balance',
+        optExpense: 'Expense',
+        optIncome: 'Income',
+        amountPh: 'Amount',
+        categoryPh: 'Category (e.g. Food, Travel)',
+        notePh: 'Note (optional)',
+        addBtn: 'Add',
+        txListTitle: 'Transactions',
+        chartTitle: 'Expense Chart',
+        thDate: 'Date', thCat: 'Category', thNote: 'Note', thAmt: 'Amount', thAct: 'Delete',
+        confirmRestore: 'Replace current data with the backup file?',
+        invalidFile: 'Please select a valid JSON backup file.',
+        noData: 'No transactions found.'
+      }
+    };
+
+    let lang = localStorage.getItem(LANG_KEY) || 'bn';
+    let data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let chart;
+
+    document.getElementById('date').valueAsDate = new Date();
+    const now = new Date();
+    document.getElementById('filterMonth').value = now.toISOString().slice(0, 7);
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.setItem(LANG_KEY, lang);
+    }
+
+    function toggleLang() {
+      lang = lang === 'bn' ? 'en' : 'bn';
+      save();
+      applyLang();
+      render();
+    }
+
+    function applyLang() {
+      const t = i18n[lang];
+      document.documentElement.lang = lang;
+      for (const [k, v] of Object.entries(t)) {
+        const el = document.getElementById(k);
+        if (el) el.textContent = v;
+      }
+      document.getElementById('amount').placeholder = t.amountPh;
+      document.getElementById('category').placeholder = t.categoryPh;
+      document.getElementById('note').placeholder = t.notePh;
+    }
+
+    function addTx(e) {
+      e.preventDefault();
+      const tx = {
+        id: Date.now(),
+        type: document.getElementById('type').value,
+        amount: parseFloat(document.getElementById('amount').value),
+        category: document.getElementById('category').value.trim(),
+        date: document.getElementById('date').value,
+        note: document.getElementById('note').value.trim()
+      };
+      data.unshift(tx);
+      save();
+      e.target.reset();
+      document.getElementById('date').valueAsDate = new Date();
+      render();
+    }
+
+    function deleteTx(id) {
+      data = data.filter(x => x.id !== id);
+      save();
+      render();
+    }
+
+    function fmt(n) {
+      return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    function render() {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const selectedMonth = document.getElementById('filterMonth').value || todayStr.slice(0, 7);
+
+      let todayExp = 0, monthExp = 0, totalInc = 0, totalExp = 0;
+      const catTotals = {};
+      const filtered = [];
+
+      for (const tx of data) {
+        if (tx.type === 'income') totalInc += tx.amount;
+        else {
+          totalExp += tx.amount;
+          if (tx.date === todayStr) todayExp += tx.amount;
+          if (tx.date.startsWith(selectedMonth)) {
+            monthExp += tx.amount;
+            catTotals[tx.category] = (catTotals[tx.category] || 0) + tx.amount;
+          }
+        }
+        if (tx.date.startsWith(selectedMonth)) filtered.push(tx);
+      }
+
+      document.getElementById('todayExpense').textContent = fmt(todayExp);
+      document.getElementById('monthExpense').textContent = fmt(monthExp);
+      document.getElementById('totalIncome').textContent = fmt(totalInc);
+      document.getElementById('balance').textContent = fmt(totalInc - totalExp);
+
+      const tbody = document.getElementById('txBody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted)">${i18n[lang].noData}</td></tr>`;
+      } else {
+        tbody.innerHTML = filtered.map(tx => `
+          <tr>
+            <td>${tx.date}</td>
+            <td>${tx.category}</td>
+            <td>${tx.note || '-'}</td>
+            <td class="${tx.type}">${tx.type === 'income' ? '+' : '-'}${fmt(tx.amount)}</td>
+            <td><button class="danger small-btn" onclick="deleteTx(${tx.id})">×</button></td>
+          </tr>
+        `).join('');
+      }
+
+      const labels = Object.keys(catTotals);
+      const values = Object.values(catTotals);
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById('expenseChart'), {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: ['#3b82f6', '#ef4444', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899']
+          }]
+        },
+        options: { plugins: { legend: { labels: { color: '#f8fafc' } } } }
+      });
+    }
+
+    function downloadFile(content, filename, type) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCSV() {
+      const rows = [['id', 'type', 'amount', 'category', 'date', 'note']];
+      data.forEach(x => rows.push([x.id, x.type, x.amount, x.category, x.date, x.note || '']));
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      downloadFile('\uFEFF' + csv, 'expense-tracker.csv', 'text/csv;charset=utf-8;');
+    }
+
+    function exportJSON() {
+      downloadFile(JSON.stringify(data, null, 2), 'expense-backup.json', 'application/json');
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed)) throw new Error();
+          if (confirm(i18n[lang].confirmRestore)) {
+            data = parsed;
+            save();
+            render();
+          }
+        } catch {
+          alert(i18n[lang].invalidFile);
+        }
+        e.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    applyLang();
+    render();
+  </script>
+</body>
+</html>
